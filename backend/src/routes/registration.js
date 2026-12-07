@@ -104,11 +104,15 @@ router.get('/:eventId', authenticateToken, async (req, res) => {
 
   try {
     const [rows] = await pool.query(
-      'SELECT id FROM registrations WHERE attendee_id = ? AND event_id = ?',
+      'SELECT id, amount_paid FROM registrations WHERE attendee_id = ? AND event_id = ?',
       [req.user.id, eventId]
     );
 
-    return res.json({ registered: rows.length > 0 });
+    // paid: the attendee bought a ticket, so the page shows it instead of a Cancel button.
+    return res.json({
+      registered: rows.length > 0,
+      paid: rows.length > 0 && Number(rows[0].amount_paid) > 0,
+    });
   } catch (err) {
     console.error('Registration status error:', err.message);
     return res.status(500).json({ error: 'Could not check your registration' });
@@ -121,12 +125,25 @@ router.delete('/:eventId', authenticateToken, async (req, res) => {
   if (eventId === null) return undefined;
 
   try {
+    // Only free registrations can be cancelled here. A paid ticket stays,
+    // because cancelling it would mean giving the money back.
     const [result] = await pool.query(
-      'DELETE FROM registrations WHERE attendee_id = ? AND event_id = ?',
+      'DELETE FROM registrations WHERE attendee_id = ? AND event_id = ? AND amount_paid = 0',
       [req.user.id, eventId]
     );
 
     if (result.affectedRows === 0) {
+      const [paid] = await pool.query(
+        'SELECT id FROM registrations WHERE attendee_id = ? AND event_id = ?',
+        [req.user.id, eventId]
+      );
+
+      if (paid.length > 0) {
+        return res.status(400).json({
+          error: 'Paid tickets cannot be cancelled online. Please contact the organizer for a refund.',
+        });
+      }
+
       return res.status(404).json({ error: 'You are not registered for this event' });
     }
 

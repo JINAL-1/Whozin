@@ -70,12 +70,12 @@ describe('GET /api/registrations/:eventId', () => {
       .set('Authorization', `Bearer ${attendeeToken()}`);
 
   it('says registered when the attendee has a registration', async () => {
-    pool.query.mockResolvedValueOnce([[{ id: 9 }]]);
+    pool.query.mockResolvedValueOnce([[{ id: 9, amount_paid: '0.00' }]]);
 
     const res = await status(1);
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ registered: true });
+    expect(res.body).toEqual({ registered: true, paid: false });
     expect(pool.query).toHaveBeenCalledWith(expect.stringContaining('attendee_id = ?'), [5, 1]);
   });
 
@@ -84,7 +84,15 @@ describe('GET /api/registrations/:eventId', () => {
 
     const res = await status(1);
 
-    expect(res.body).toEqual({ registered: false });
+    expect(res.body).toEqual({ registered: false, paid: false });
+  });
+
+  it('says when the attendee bought a ticket', async () => {
+    pool.query.mockResolvedValueOnce([[{ id: 9, amount_paid: '20.00' }]]);
+
+    const res = await status(1);
+
+    expect(res.body).toEqual({ registered: true, paid: true });
   });
 
   it('needs a login', async () => {
@@ -121,13 +129,32 @@ describe('DELETE /api/registrations/:eventId', () => {
     );
   });
 
+  it('only deletes free registrations', async () => {
+    pool.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+
+    await cancel(1);
+
+    expect(pool.query.mock.calls[0][0]).toContain('amount_paid = 0');
+  });
+
   it('returns 404 when the attendee was not registered', async () => {
-    pool.query.mockResolvedValueOnce([{ affectedRows: 0 }]);
+    pool.query.mockResolvedValueOnce([{ affectedRows: 0 }]).mockResolvedValueOnce([[]]);
 
     const res = await cancel(1);
 
     expect(res.status).toBe(404);
     expect(res.body.error).toBe('You are not registered for this event');
+  });
+
+  it('keeps a paid ticket and explains how to get a refund', async () => {
+    pool.query.mockResolvedValueOnce([{ affectedRows: 0 }]).mockResolvedValueOnce([[{ id: 9 }]]);
+
+    const res = await cancel(1);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(
+      'Paid tickets cannot be cancelled online. Please contact the organizer for a refund.'
+    );
   });
 
   it('needs a login', async () => {

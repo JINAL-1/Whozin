@@ -5,6 +5,7 @@ const pool = require('./db');
 const authRoutes = require('./routes/auth');
 const eventRoutes = require('./routes/events');
 const registrationRoutes = require('./routes/registration');
+const paymentRoutes = require('./routes/payments');
 
 const app = express();
 
@@ -33,6 +34,9 @@ app.use('/api/events', eventRoutes);
 
 //Free event registration routes
 app.use('/api/registrations', registrationRoutes);
+
+//Paid tickets through Stripe Checkout
+app.use('/api/payments', paymentRoutes);
 
 module.exports = app;
 
