@@ -33,3 +33,7 @@
   color: var(--color-error);
   font-weight: 700;
 }
+
+.event-registration__note {
+  color: var(--color-muted);
+}
