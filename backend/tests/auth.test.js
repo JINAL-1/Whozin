@@ -4,6 +4,9 @@ const jwt = require('jsonwebtoken');
 // Replace the MySQL pool so these tests run without a database.
 jest.mock('../src/db', () => ({ query: jest.fn() }));
 
+jest.mock('../src/middleware/recaptcha', () => jest.fn());
+const verifyRecaptcha = require('../src/middleware/recaptcha');
+
 const pool = require('../src/db');
 const app = require('../src/app');
 
@@ -21,6 +24,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   pool.query.mockReset();
+  verifyRecaptcha.mockReset();
+  verifyRecaptcha.mockResolvedValue(true);
 });
 
 // Every route that needs a login.
@@ -105,10 +110,23 @@ describe('Current account authorization', () => {
     const bcrypt = require('bcrypt');
     const password = 'testpassword123';
     const password_hash = await bcrypt.hash(password, 4);
-    pool.query.mockResolvedValueOnce([[{ ...attendee, password_hash, account_status: 'suspended' }]]);
-    const res = await request(app).post('/api/auth/login').send({ email: attendee.email, password });
+
+    pool.query.mockResolvedValueOnce([
+      [{ ...attendee, password_hash, account_status: 'suspended' }],
+    ]);
+
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: attendee.email,
+        password,
+        recaptchaToken: 'test-recaptcha-token',
+      });
+
     expect(res.status).toBe(403);
     expect(res.body).not.toHaveProperty('token');
-    expect(res.body.error).toBe('Your account has been suspended. Please contact support.');
+    expect(res.body.error).toBe(
+      'Your account has been suspended. Please contact support.'
+    );
   });
 });

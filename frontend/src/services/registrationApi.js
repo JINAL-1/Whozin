@@ -40,14 +40,21 @@ export function registerForEvent(eventId) {
   return registrationRequest(eventId, "POST", "Unable to register for this event.");
 }
 
-// Resolves to true if the logged-in attendee is registered for the event.
-export async function getRegistrationStatus(eventId) {
+// The logged-in attendee's registration for the event:
+// { registered, paid }, where paid means they bought a ticket.
+export async function getRegistration(eventId) {
   const result = await registrationRequest(
     eventId,
     "GET",
     "Unable to check your registration."
   );
-  return Boolean(result.registered);
+  return { registered: Boolean(result.registered), paid: Boolean(result.paid) };
+}
+
+// Resolves to true if the logged-in attendee is registered for the event.
+export async function getRegistrationStatus(eventId) {
+  const { registered } = await getRegistration(eventId);
+  return registered;
 }
 
 export function cancelRegistration(eventId) {

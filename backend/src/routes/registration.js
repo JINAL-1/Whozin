@@ -20,6 +20,7 @@ router.get('/mine', authenticateToken, async (req, res) => {
       `SELECT
          r.id AS registration_id,
          r.registered_at,
+         r.amount_paid,
          e.id,
          e.id AS event_id,
          e.organizer_id,
@@ -78,6 +79,7 @@ router.get('/:eventId/ticket', authenticateToken, async (req, res) => {
       `SELECT
          r.id AS registration_id,
          r.registered_at,
+         r.amount_paid,
          e.id AS event_id,
          e.title,
          e.event_date,
@@ -112,10 +114,12 @@ router.get('/:eventId/ticket', authenticateToken, async (req, res) => {
       });
     }
 
-    // Paid tickets require verified payment integration.
-    if (Number(ticket.ticket_price) !== 0) {
+    if (
+      Number(ticket.ticket_price) > 0 &&
+      !(Number(ticket.amount_paid) > 0)
+    ) {
       return res.status(403).json({
-        error: 'Paid ticket verification is not available yet',
+        error: 'Payment has not been verified',
       });
     }
 
@@ -125,7 +129,9 @@ router.get('/:eventId/ticket', authenticateToken, async (req, res) => {
         ticket_code: `WHZ-${String(
           ticket.registration_id
         ).padStart(6, '0')}`,
-        ticket_type: 'free',
+        ticket_type: Number(ticket.amount_paid) > 0
+        ? 'paid'
+        : 'free',
       },
     });
   } catch (err) {
@@ -235,11 +241,15 @@ router.get('/:eventId', authenticateToken, async (req, res) => {
 
   try {
     const [rows] = await pool.query(
-      'SELECT id FROM registrations WHERE attendee_id = ? AND event_id = ?',
+      'SELECT id, amount_paid FROM registrations WHERE attendee_id = ? AND event_id = ?',
       [req.user.id, eventId]
     );
 
-    return res.json({ registered: rows.length > 0 });
+    // paid: the attendee bought a ticket, so the page shows it instead of a Cancel button.
+    return res.json({
+      registered: rows.length > 0,
+      paid: rows.length > 0 && Number(rows[0].amount_paid) > 0,
+    });
   } catch (err) {
     console.error('Registration status error:', err.message);
     return res.status(500).json({ error: 'Could not check your registration' });
@@ -252,12 +262,25 @@ router.delete('/:eventId', authenticateToken, async (req, res) => {
   if (eventId === null) return undefined;
 
   try {
+    // Only free registrations can be cancelled here. Paid tickets are
+    // cancelled through POST /api/payments/refund/:eventId, which refunds them.
     const [result] = await pool.query(
-      'DELETE FROM registrations WHERE attendee_id = ? AND event_id = ?',
+      'DELETE FROM registrations WHERE attendee_id = ? AND event_id = ? AND amount_paid = 0',
       [req.user.id, eventId]
     );
 
     if (result.affectedRows === 0) {
+      const [paid] = await pool.query(
+        'SELECT id FROM registrations WHERE attendee_id = ? AND event_id = ?',
+        [req.user.id, eventId]
+      );
+
+      if (paid.length > 0) {
+        return res.status(400).json({
+          error: 'This is a paid ticket. Cancel it with a refund instead.',
+        });
+      }
+
       return res.status(404).json({ error: 'You are not registered for this event' });
     }
 

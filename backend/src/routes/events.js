@@ -7,28 +7,123 @@ const { nowInThunderBay } = require('../utils/dates');
 
 const router = express.Router();
 
+// Get today's date in Thunder Bay
+function getTodayDate() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Toronto',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+
+  const year = parts.find((part) => part.type === 'year').value;
+  const month = parts.find((part) => part.type === 'month').value;
+  const day = parts.find((part) => part.type === 'day').value;
+
+  return `${year}-${month}-${day}`;
+}
+
+// Validate Thunder Bay location text
+function isThunderBayLocation(location) {
+  return (
+    typeof location === 'string' &&
+    /\bThunder\s+Bay\b/i.test(location.trim())
+  );
+}
+
+// Shared validation for creating and editing events
+const eventValidation = [
+  body('title')
+    .isString()
+    .bail()
+    .trim()
+    .notEmpty()
+    .withMessage('Title is required'),
+
+  body('description')
+    .isString()
+    .bail()
+    .trim()
+    .notEmpty()
+    .withMessage('Description is required'),
+
+  body('event_date')
+    .isString()
+    .bail()
+    .isDate({ format: 'YYYY-MM-DD', strictMode: true })
+    .withMessage('A valid event date is required (YYYY-MM-DD)')
+    .bail()
+    .custom((value) => {
+      if (value < getTodayDate()) {
+        throw new Error('Event date cannot be in the past');
+      }
+
+      return true;
+    }),
+
+  body('event_time')
+    .isString()
+    .bail()
+    .matches(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/)
+    .withMessage('A valid event time is required'),
+
+  body('location')
+    .isString()
+    .bail()
+    .trim()
+    .notEmpty()
+    .withMessage('Location is required')
+    .bail()
+    .custom((value) => {
+      if (!isThunderBayLocation(value)) {
+        throw new Error(
+          'Events must be located in Thunder Bay, Ontario'
+        );
+      }
+
+      return true;
+    }),
+
+  body('image_url')
+    .optional({ values: 'falsy' })
+    .isString()
+    .bail()
+    .isURL({
+      protocols: ['http', 'https'],
+      require_protocol: true,
+    })
+    .withMessage('Enter a valid HTTP or HTTPS image URL'),
+
+  body('ticket_price')
+    .optional()
+    .isFloat({ min: 0 })
+    .withMessage('Ticket price cannot be negative'),
+
+  body('capacity')
+    .optional({ values: 'null' })
+    .isInt({ min: 1 })
+    .withMessage('Capacity must be at least 1'),
+];
+
 // POST /api/events - create an event
 router.post(
   '/',
   authenticateToken,
-  [
-    body('title').trim().notEmpty().withMessage('Title is required'),
-    body('description').trim().notEmpty().withMessage('Description is required'),
-    body('event_date').isDate().withMessage('A valid event_date is required (YYYY-MM-DD)'),
-    body('event_time').notEmpty().withMessage('Event time is required'),
-    body('location').trim().notEmpty().withMessage('Location is required'),
-    body('ticket_price').optional().isFloat({ min: 0 }),
-    body('capacity').optional({ values: 'null' }).isInt({ min: 1 }),
-  ],
+  eventValidation,
   async (req, res) => {
     const errors = validationResult(req);
 
     if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
+      return res.status(400).json({
+        error: errors.array()[0].msg,
+        errors: errors.array(),
+      });
     }
 
     if (req.user.role !== 'organizer') {
-      return res.status(403).json({ error: 'Only organizers can create events' });
+      return res.status(403).json({
+        error: 'Only organizers can create events',
+      });
     }
 
     const {
@@ -67,7 +162,10 @@ router.post(
       });
     } catch (err) {
       console.error('Create event error:', err.message);
-      return res.status(500).json({ error: 'Could not create event' });
+
+      return res.status(500).json({
+        error: 'Could not create event',
+      });
     }
   }
 );
@@ -134,6 +232,8 @@ router.get('/recommended', authenticateToken, async (req, res) => {
 
 // GET /api/events?keyword=&location= - search published events that haven't
 // started yet, so finished events don't show up in search results
+// GET /api/events?keyword=&location= - search published events
+// that haven't started yet
 router.get('/', async (req, res) => {
   const { keyword = '', location = '' } = req.query;
 
@@ -153,7 +253,10 @@ router.get('/', async (req, res) => {
     return res.json({ events });
   } catch (err) {
     console.error('Search events error:', err.message);
-    return res.status(500).json({ error: 'Could not retrieve events' });
+
+    return res.status(500).json({
+      error: 'Could not retrieve events',
+    });
   }
 });
 
@@ -161,20 +264,15 @@ router.get('/', async (req, res) => {
 router.put(
   '/:id',
   authenticateToken,
-  [
-    body('title').trim().notEmpty().withMessage('Title is required'),
-    body('description').trim().notEmpty().withMessage('Description is required'),
-    body('event_date').isDate().withMessage('A valid date is required'),
-    body('event_time').notEmpty().withMessage('Event time is required'),
-    body('location').trim().notEmpty().withMessage('Location is required'),
-    body('ticket_price').optional().isFloat({ min: 0 }),
-    body('capacity').optional({ values: 'null' }).isInt({ min: 1 }),
-  ],
+  eventValidation,
   async (req, res) => {
     const errors = validationResult(req);
 
     if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
+      return res.status(400).json({
+        error: errors.array()[0].msg,
+        errors: errors.array(),
+      });
     }
 
     if (req.user.role !== 'organizer') {
@@ -197,14 +295,20 @@ router.put(
     } = req.body;
 
     try {
-      // Check whether the event exists and who created it
+      // Check ownership, status and whether the event has started
       const [events] = await pool.query(
-        'SELECT organizer_id, status FROM events WHERE id = ?',
-        [eventId]
+        `SELECT organizer_id,
+                status,
+                TIMESTAMP(event_date, event_time) <= ? AS has_started
+         FROM events
+         WHERE id = ?`,
+        [nowInThunderBay(), eventId]
       );
 
       if (events.length === 0) {
-        return res.status(404).json({ error: 'Event not found' });
+        return res.status(404).json({
+          error: 'Event not found',
+        });
       }
 
       if (events[0].organizer_id !== req.user.id) {
@@ -219,8 +323,14 @@ router.put(
         });
       }
 
+      if (Number(events[0].has_started) === 1) {
+        return res.status(400).json({
+          error: 'Events that have already started cannot be edited',
+        });
+      }
+
       // Update the event in MySQL
-      await pool.query(
+      const [result] = await pool.query(
         `UPDATE events
          SET title = ?,
              description = ?,
@@ -232,7 +342,8 @@ router.put(
              capacity = ?
          WHERE id = ?
            AND organizer_id = ?
-           AND status = 'published'`,
+           AND status = 'published'
+           AND TIMESTAMP(event_date, event_time) > ?`,
         [
           title,
           description,
@@ -244,21 +355,28 @@ router.put(
           capacity,
           eventId,
           req.user.id,
+          nowInThunderBay(),
         ]
       );
+
+      if (result.affectedRows === 0) {
+        return res.status(400).json({
+          error: 'This event could not be updated',
+        });
+      }
 
       return res.json({
         message: 'Event updated successfully',
       });
     } catch (err) {
       console.error('Edit event error:', err.message);
+
       return res.status(500).json({
         error: 'Could not update event',
       });
     }
   }
 );
-
 
 // PATCH /api/events/:id/cancel - cancel an event
 router.patch(
@@ -274,14 +392,20 @@ router.patch(
     const eventId = req.params.id;
 
     try {
-      // Find the event and check ownership
+      // Check ownership, status and whether the event has started
       const [events] = await pool.query(
-        'SELECT organizer_id, status FROM events WHERE id = ?',
-        [eventId]
+        `SELECT organizer_id,
+                status,
+                TIMESTAMP(event_date, event_time) <= ? AS has_started
+         FROM events
+         WHERE id = ?`,
+        [nowInThunderBay(), eventId]
       );
 
       if (events.length === 0) {
-        return res.status(404).json({ error: 'Event not found' });
+        return res.status(404).json({
+          error: 'Event not found',
+        });
       }
 
       if (events[0].organizer_id !== req.user.id) {
@@ -289,35 +413,48 @@ router.patch(
           error: 'You can only cancel your own events',
         });
       }
-      
+
       if (events[0].status !== 'published') {
         return res.status(400).json({
           error: 'Only published events can be cancelled',
         });
       }
 
+      if (Number(events[0].has_started) === 1) {
+        return res.status(400).json({
+          error: 'Events that have already started cannot be cancelled',
+        });
+      }
+
       // Soft cancellation: keep the record but change its status
-      await pool.query(
+      const [result] = await pool.query(
         `UPDATE events
          SET status = 'cancelled'
          WHERE id = ?
            AND organizer_id = ?
-           AND status = 'published'`,
-        [eventId, req.user.id]
+           AND status = 'published'
+           AND TIMESTAMP(event_date, event_time) > ?`,
+        [eventId, req.user.id, nowInThunderBay()]
       );
+
+      if (result.affectedRows === 0) {
+        return res.status(400).json({
+          error: 'This event could not be cancelled',
+        });
+      }
 
       return res.json({
         message: 'Event cancelled successfully',
       });
     } catch (err) {
       console.error('Cancel event error:', err.message);
+
       return res.status(500).json({
         error: 'Could not cancel event',
       });
     }
   }
 );
-
 
 // GET /api/events/mine - list events created by the logged-in organizer
 router.get('/mine', authenticateToken, async (req, res) => {
@@ -341,6 +478,7 @@ router.get('/mine', authenticateToken, async (req, res) => {
     return res.json({ events });
   } catch (err) {
     console.error('My events error:', err.message);
+
     return res.status(500).json({
       error: 'Could not retrieve your events',
     });
@@ -349,19 +487,21 @@ router.get('/mine', authenticateToken, async (req, res) => {
 
 // GET /api/events/:id - one event, for the event page and shared links,
 // with going_count (how many attendees are registered).
-// Cancelled events are returned too (with their status), so the page can
-// say the event was cancelled instead of "not found".
-// This route stays below /mine so that /mine is not read as an id.
+// Cancelled events are returned too.
+// This route stays below /mine.
 router.get('/:id', async (req, res) => {
   if (!/^[1-9]\d*$/.test(req.params.id)) {
-    return res.status(404).json({ error: 'Event not found' });
+    return res.status(404).json({
+      error: 'Event not found',
+    });
   }
 
   try {
     const [events] = await pool.query(
       `SELECT id, organizer_id, title, description, event_date, event_time,
               location, image_url, ticket_price, capacity, status, created_at,
-              (SELECT COUNT(*) FROM registrations r WHERE r.event_id = events.id) AS going_count
+              (SELECT COUNT(*) FROM registrations r
+               WHERE r.event_id = events.id) AS going_count
        FROM events
        WHERE id = ?`,
       [Number(req.params.id)]
@@ -376,14 +516,22 @@ router.get('/:id', async (req, res) => {
       });
     }
 
+
     const event = events[0];
-    return res.json({ event: { ...event, going_count: Number(event.going_count) || 0 } });
+
+    return res.json({
+      event: {
+        ...event,
+        going_count: Number(event.going_count) || 0,
+      },
+    });
   } catch (err) {
     console.error('Get event error:', err.message);
-    return res.status(500).json({ error: 'Could not retrieve event' });
+
+    return res.status(500).json({
+      error: 'Could not retrieve event',
+    });
   }
 });
 
 module.exports = router;
-
-
