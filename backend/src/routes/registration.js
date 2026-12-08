@@ -6,6 +6,130 @@ const { nowInThunderBay } = require('../utils/dates');
 
 const router = express.Router();
 
+// GET /api/registrations/mine
+// Returns the logged-in attendee's registered events.
+router.get('/mine', authenticateToken, async (req, res) => {
+  if (req.user.role !== 'attendee') {
+    return res.status(403).json({
+      error: 'Only attendees can view their registrations',
+    });
+  }
+
+  try {
+    const [registrations] = await pool.query(
+      `SELECT
+         r.id AS registration_id,
+         r.registered_at,
+         e.id,
+         e.id AS event_id,
+         e.organizer_id,
+         e.title,
+         e.description,
+         e.event_date,
+         e.event_time,
+         e.location,
+         e.image_url,
+         e.ticket_price,
+         e.capacity,
+         e.status,
+         CASE
+           WHEN e.status = 'cancelled' THEN 'cancelled'
+           WHEN TIMESTAMP(e.event_date, e.event_time) <= ?
+             THEN 'past'
+           ELSE 'upcoming'
+         END AS registration_status
+       FROM registrations r
+       JOIN events e ON r.event_id = e.id
+       WHERE r.attendee_id = ?
+       ORDER BY e.event_date ASC, e.event_time ASC`,
+      [nowInThunderBay(), req.user.id]
+    );
+
+    return res.json({ registrations });
+  } catch (err) {
+    console.error('Registration history error:', err.message);
+    return res.status(500).json({
+      error: 'Could not retrieve your registrations',
+    });
+  }
+});
+
+
+// GET /api/registrations/:eventId/ticket
+// Returns ticket details for the logged-in attendee.
+router.get('/:eventId/ticket', authenticateToken, async (req, res) => {
+  if (req.user.role !== 'attendee') {
+    return res.status(403).json({
+      error: 'Only attendees can retrieve tickets',
+    });
+  }
+
+  const eventId = Number(req.params.eventId);
+
+  if (!Number.isSafeInteger(eventId) || eventId <= 0) {
+    return res.status(400).json({
+      error: 'Invalid event ID',
+    });
+  }
+
+  try {
+    const [rows] = await pool.query(
+      `SELECT
+         r.id AS registration_id,
+         r.registered_at,
+         e.id AS event_id,
+         e.title,
+         e.event_date,
+         e.event_time,
+         e.location,
+         e.ticket_price,
+         e.status
+       FROM registrations r
+       JOIN events e ON r.event_id = e.id
+       WHERE r.attendee_id = ?
+         AND r.event_id = ?`,
+      [req.user.id, eventId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        error: 'Ticket not found',
+      });
+    }
+
+    const ticket = rows[0];
+
+    if (ticket.status === 'cancelled') {
+      return res.status(400).json({
+        error: 'This event has been cancelled',
+      });
+    }
+
+    // Paid tickets require verified payment integration.
+    if (Number(ticket.ticket_price) !== 0) {
+      return res.status(403).json({
+        error: 'Paid ticket verification is not available yet',
+      });
+    }
+
+    return res.json({
+      ticket: {
+        ...ticket,
+        ticket_code: `WHZ-${String(
+          ticket.registration_id
+        ).padStart(6, '0')}`,
+        ticket_type: 'free',
+      },
+    });
+  } catch (err) {
+    console.error('Ticket retrieval error:', err.message);
+    return res.status(500).json({
+      error: 'Could not retrieve ticket',
+    });
+  }
+});
+
+
 // POST /api/registrations/:eventId
 router.post('/:eventId', authenticateToken, async (req, res) => {
   if (req.user.role !== 'attendee') {

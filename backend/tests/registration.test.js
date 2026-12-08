@@ -137,3 +137,149 @@ describe('DELETE /api/registrations/:eventId', () => {
     expect(pool.query).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /api/registrations/mine', () => {
+  const history = () =>
+    request(app)
+      .get('/api/registrations/mine')
+      .set('Authorization', `Bearer ${attendeeToken()}`);
+
+  it('returns the attendee’s registered events', async () => {
+    const registrations = [
+      {
+        registration_id: 9,
+        event_id: 1,
+        title: 'Community Game Night',
+        registration_status: 'upcoming',
+      },
+      {
+        registration_id: 10,
+        event_id: 2,
+        title: 'Previous Event',
+        registration_status: 'past',
+      },
+    ];
+
+    pool.query.mockResolvedValueOnce([registrations]);
+
+    const res = await history();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ registrations });
+
+    const [sql, params] = pool.query.mock.calls[0];
+
+    expect(sql).toContain('WHERE r.attendee_id = ?');
+    expect(params[1]).toBe(5);
+  });
+
+  it('returns an empty list for a new attendee', async () => {
+    pool.query.mockResolvedValueOnce([[]]);
+
+    const res = await history();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ registrations: [] });
+  });
+
+  it('requires authentication', async () => {
+    const res = await request(app)
+      .get('/api/registrations/mine');
+
+    expect(res.status).toBe(401);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('rejects organizer accounts', async () => {
+    const token = jwt.sign(
+      { id: 6, role: 'organizer' },
+      SECRET
+    );
+
+    const res = await request(app)
+      .get('/api/registrations/mine')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(403);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/registrations/:eventId/ticket', () => {
+  const ticket = (eventId) =>
+    request(app)
+      .get(`/api/registrations/${eventId}/ticket`)
+      .set('Authorization', `Bearer ${attendeeToken()}`);
+
+  const freeTicket = {
+    registration_id: 9,
+    event_id: 1,
+    title: 'Community Game Night',
+    ticket_price: '0.00',
+    status: 'published',
+  };
+
+  it('returns a valid free event ticket', async () => {
+    pool.query.mockResolvedValueOnce([[freeTicket]]);
+
+    const res = await ticket(1);
+
+    expect(res.status).toBe(200);
+    expect(res.body.ticket.ticket_code).toBe('WHZ-000009');
+    expect(res.body.ticket.ticket_type).toBe('free');
+  });
+
+  it('only retrieves the logged-in attendee’s ticket', async () => {
+    pool.query.mockResolvedValueOnce([[freeTicket]]);
+
+    await ticket(1);
+
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('r.attendee_id = ?'),
+      [5, 1]
+    );
+  });
+
+  it('returns 404 when no registration exists', async () => {
+    pool.query.mockResolvedValueOnce([[]]);
+
+    const res = await ticket(1);
+
+    expect(res.status).toBe(404);
+  });
+
+  it('rejects tickets for cancelled events', async () => {
+    pool.query.mockResolvedValueOnce([
+      [{ ...freeTicket, status: 'cancelled' }],
+    ]);
+
+    const res = await ticket(1);
+
+    expect(res.status).toBe(400);
+  });
+
+  it('blocks unverified paid tickets', async () => {
+    pool.query.mockResolvedValueOnce([
+      [{ ...freeTicket, ticket_price: '20.00' }],
+    ]);
+
+    const res = await ticket(1);
+
+    expect(res.status).toBe(403);
+  });
+
+  it('rejects invalid event IDs', async () => {
+    const res = await ticket('abc');
+
+    expect(res.status).toBe(400);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('requires authentication', async () => {
+    const res = await request(app)
+      .get('/api/registrations/1/ticket');
+
+    expect(res.status).toBe(401);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+});
