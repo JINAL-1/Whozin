@@ -95,12 +95,14 @@ function EventDetails() {
   const hasEnded = hasStarted(event, now)
   const isActive = !isCancelled && !hasEnded
 
-  // US-06: Check event eligibility
-  const isFreeEvent =
+  // US-06: Check event eligibility. Free events get free registration and
+  // paid events get a Buy ticket button; an unknown price gets neither.
+  const hasKnownPrice =
     event.price !== null &&
     event.price !== undefined &&
     event.price !== '' &&
-    Number(event.price) === 0
+    Number.isFinite(Number(event.price)) &&
+    Number(event.price) >= 0
 
   const isBackendEvent =
     !String(event.id).startsWith('demo-') &&
@@ -111,7 +113,7 @@ function EventDetails() {
   const canRegister =
     isActive &&
     isBackendEvent &&
-    isFreeEvent &&
+    hasKnownPrice &&
     event.status === 'published'
 
   return (
@@ -174,9 +176,14 @@ function EventDetails() {
         <p className="event-details__description">{event.description}</p>
       )}
 
-      {/* US-06: Free Event Registration */}
+      {/* US-06: Free Event Registration, and paid tickets through Stripe */}
       {canRegister && (
-        <EventRegistration key={event.id} eventId={event.id} initialGoing={event.going_count ?? 0} />
+        <EventRegistration
+          key={event.id}
+          eventId={event.id}
+          initialGoing={event.going_count ?? 0}
+          price={Number(event.price)}
+        />
       )}
 
       {isActive && (
