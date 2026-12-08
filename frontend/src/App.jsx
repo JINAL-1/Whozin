@@ -1,4 +1,3 @@
-
 import { Route, Routes } from 'react-router'
 import Layout from './components/layout/Layout.jsx'
 import CreateEvent from './pages/CreateEvent.jsx'
@@ -9,6 +8,8 @@ import Login from './pages/login.jsx'
 import NotFound from './pages/NotFound.jsx'
 import Signup from './pages/signup.jsx'
 import SearchEvents from './pages/SearchEvents.jsx'
+import ForYou from './pages/ForYou.jsx'
+import MyTickets from './pages/MyTickets.jsx'
 import { ROUTES } from './routes.js'
 
 function App() {
@@ -19,6 +20,8 @@ function App() {
         <Route path={ROUTES.search} element={<SearchEvents />} />
         <Route path={ROUTES.createEvent} element={<CreateEvent />} />
         <Route path={ROUTES.myEvents} element={<MyEvents />} />
+        <Route path={ROUTES.forYou} element={<ForYou />} />
+        <Route path={ROUTES.tickets} element={<MyTickets />} />
         <Route path={ROUTES.event} element={<EventDetails />} />
         <Route path={ROUTES.login} element={<Login />} />
         <Route path={ROUTES.signup} element={<Signup />} />
