@@ -1,4 +1,5 @@
 const request = require('supertest');
+const jwt = require('jsonwebtoken');
 
 // Replace the MySQL pool so these tests run without a database.
 jest.mock('../src/db', () => ({ query: jest.fn() }));
@@ -88,5 +89,90 @@ describe('todayInThunderBay', () => {
   it('follows daylight saving time in the summer', () => {
     expect(todayInThunderBay(new Date('2026-07-01T03:59:00Z'))).toBe('2026-06-30');
     expect(todayInThunderBay(new Date('2026-07-01T04:00:00Z'))).toBe('2026-07-01');
+  });
+});
+
+
+describe('GET /api/events/recommended', () => {
+  const SECRET = 'test-secret';
+
+  beforeAll(() => {
+    process.env.JWT_SECRET = SECRET;
+  });
+
+  const recommended = (role = 'attendee') =>
+    request(app)
+      .get('/api/events/recommended')
+      .set(
+        'Authorization',
+        `Bearer ${jwt.sign({ id: 5, role }, SECRET)}`
+      );
+
+  it('returns recommended events', async () => {
+    const events = [
+      { id: 1, title: 'Game Night', relevance_score: 3 },
+      { id: 2, title: 'Winter Market', relevance_score: 0 },
+    ];
+
+    pool.query.mockResolvedValueOnce([events]);
+
+    const res = await recommended();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ events });
+  });
+
+  it('only requests upcoming published events', async () => {
+    await recommended();
+
+    const [sql] = pool.query.mock.calls[0];
+
+    expect(sql).toContain("e.status = 'published'");
+    expect(sql).toContain(
+      'TIMESTAMP(e.event_date, e.event_time) > ?'
+    );
+  });
+
+  it('excludes events the attendee already registered for', async () => {
+    await recommended();
+
+    const [sql, params] = pool.query.mock.calls[0];
+
+    expect(sql).toContain('NOT EXISTS');
+    expect(params[0]).toBe(5);
+    expect(params[2]).toBe(5);
+  });
+
+  it('prioritizes relevant organizers and limits results', async () => {
+    await recommended();
+
+    const [sql] = pool.query.mock.calls[0];
+
+    expect(sql).toContain('ORDER BY relevance_score DESC');
+    expect(sql).toContain('LIMIT 12');
+  });
+
+  it('returns an empty list when no events are available', async () => {
+    pool.query.mockResolvedValueOnce([[]]);
+
+    const res = await recommended();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ events: [] });
+  });
+
+  it('requires authentication', async () => {
+    const res = await request(app)
+      .get('/api/events/recommended');
+
+    expect(res.status).toBe(401);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('rejects organizer accounts', async () => {
+    const res = await recommended('organizer');
+
+    expect(res.status).toBe(403);
+    expect(pool.query).not.toHaveBeenCalled();
   });
 });

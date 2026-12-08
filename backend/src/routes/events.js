@@ -72,6 +72,66 @@ router.post(
   }
 );
 
+
+// GET /api/events/recommended
+// Recommends upcoming events based on registration history.
+router.get('/recommended', authenticateToken, async (req, res) => {
+  if (req.user.role !== 'attendee') {
+    return res.status(403).json({
+      error: 'Only attendees can view recommendations',
+    });
+  }
+
+  try {
+    const [events] = await pool.query(
+      `SELECT
+         e.id,
+         e.organizer_id,
+         e.title,
+         e.description,
+         e.event_date,
+         e.event_time,
+         e.location,
+         e.image_url,
+         e.ticket_price,
+         e.capacity,
+         e.status,
+         e.created_at,
+         (
+           SELECT COUNT(*)
+           FROM registrations r
+           JOIN events previous_event
+             ON r.event_id = previous_event.id
+           WHERE r.attendee_id = ?
+             AND previous_event.organizer_id = e.organizer_id
+             AND previous_event.status = 'published'
+         ) AS relevance_score
+       FROM events e
+       WHERE e.status = 'published'
+         AND TIMESTAMP(e.event_date, e.event_time) > ?
+         AND NOT EXISTS (
+           SELECT 1
+           FROM registrations r
+           WHERE r.attendee_id = ?
+             AND r.event_id = e.id
+         )
+       ORDER BY relevance_score DESC,
+                e.event_date ASC,
+                e.event_time ASC
+       LIMIT 12`,
+      [req.user.id, nowInThunderBay(), req.user.id]
+    );
+
+    return res.json({ events });
+  } catch (err) {
+    console.error('Recommendation error:', err.message);
+    return res.status(500).json({
+      error: 'Could not retrieve recommended events',
+    });
+  }
+});
+
+
 // GET /api/events?keyword=&location= - search published events that haven't
 // started yet, so finished events don't show up in search results
 router.get('/', async (req, res) => {
