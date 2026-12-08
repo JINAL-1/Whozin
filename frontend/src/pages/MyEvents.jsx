@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useNow } from '../hooks/useNow'
 import { getMyEvents, updateEvent, cancelEvent } from '../services/eventApi'
 import { hasStarted } from '../utils/eventTiming'
-import { validateEvent } from '../utils/validateEvent'
+import { validateEvent, getTodayDate } from '../utils/validateEvent'
 import '../styles/CreateEvent.css'
 
 function formatDate(date) {
@@ -36,6 +36,9 @@ export default function MyEvents() {
   const [formErrors, setFormErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const now = useNow()
+
+  // Minimum selectable date in Thunder Bay
+  const today = getTodayDate()
 
   async function loadEvents() {
     try {
@@ -72,8 +75,16 @@ export default function MyEvents() {
   }, [])
 
   function startEditing(event) {
+    if (saving) return
+
+    if (event.status !== 'published' || isOver(event, new Date())) {
+      setError('This event can no longer be edited.')
+      return
+    }
+
     setEditingId(event.id)
     setMessage('')
+    setError('')
     setFormErrors({})
 
     setForm({
@@ -99,11 +110,39 @@ export default function MyEvents() {
       ...previous,
       [name]: '',
     }))
+
+    setError('')
+    setMessage('')
+
+    // Prevent past event dates
+    if (name === 'date' && value && value < getTodayDate()) {
+      setFormErrors((previous) => ({
+        ...previous,
+        date: 'Event date cannot be in the past.',
+      }))
+    }
   }
 
   async function handleSave(event) {
     event.preventDefault()
 
+    if (saving || !form) return
+
+    const originalEvent = events.find(
+      (item) => item.id === editingId
+    )
+
+    // Prevent editing events that have already started
+    if (
+      !originalEvent ||
+      originalEvent.status !== 'published' ||
+      isOver(originalEvent, new Date())
+    ) {
+      setError('This event can no longer be edited.')
+      return
+    }
+
+    // Shared date, location and event validation
     const errors = validateEvent(form)
     setFormErrors(errors)
 
@@ -115,7 +154,11 @@ export default function MyEvents() {
     try {
       setSaving(true)
       setError('')
-      await updateEvent(editingId, form)
+
+      await updateEvent(editingId, {
+        ...form,
+        location: form.location.trim(),
+      })
 
       setEditingId(null)
       setForm(null)
@@ -129,6 +172,21 @@ export default function MyEvents() {
   }
 
   async function handleCancel(eventId) {
+    if (saving) return
+
+    const originalEvent = events.find(
+      (item) => item.id === eventId
+    )
+
+    if (
+      !originalEvent ||
+      originalEvent.status !== 'published' ||
+      isOver(originalEvent, new Date())
+    ) {
+      setError('This event can no longer be cancelled.')
+      return
+    }
+
     const confirmed = window.confirm(
       'Are you sure you want to cancel this event? This cannot be undone.'
     )
@@ -236,6 +294,7 @@ export default function MyEvents() {
                     name="title"
                     value={form.title}
                     onChange={handleChange}
+                    aria-invalid={Boolean(formErrors.title)}
                   />
                   {formErrors.title && (
                     <span className="field-error">{formErrors.title}</span>
@@ -249,6 +308,7 @@ export default function MyEvents() {
                     name="description"
                     value={form.description}
                     onChange={handleChange}
+                    aria-invalid={Boolean(formErrors.description)}
                   />
                   {formErrors.description && (
                     <span className="field-error">{formErrors.description}</span>
@@ -262,9 +322,17 @@ export default function MyEvents() {
                       id="edit-date"
                       name="date"
                       type="date"
+                      min={today}
                       value={form.date}
                       onChange={handleChange}
+                      aria-invalid={Boolean(formErrors.date)}
+                      aria-describedby="edit-date-help"
                     />
+
+                    <small id="edit-date-help">
+                      Select today or a future date.
+                    </small>
+
                     {formErrors.date && (
                       <span className="field-error">{formErrors.date}</span>
                     )}
@@ -278,6 +346,7 @@ export default function MyEvents() {
                       type="time"
                       value={form.time}
                       onChange={handleChange}
+                      aria-invalid={Boolean(formErrors.time)}
                     />
                     {formErrors.time && (
                       <span className="field-error">{formErrors.time}</span>
@@ -290,9 +359,19 @@ export default function MyEvents() {
                   <input
                     id="edit-location"
                     name="location"
+                    type="text"
+                    placeholder="e.g. Lakehead University, Thunder Bay, ON"
                     value={form.location}
                     onChange={handleChange}
+                    aria-invalid={Boolean(formErrors.location)}
+                    aria-describedby="edit-location-help"
                   />
+
+                  <small id="edit-location-help">
+                    Only events in Thunder Bay, Ontario, are allowed.
+                    Include the venue or street address and Thunder Bay.
+                  </small>
+
                   {formErrors.location && (
                     <span className="field-error">{formErrors.location}</span>
                   )}
@@ -306,6 +385,7 @@ export default function MyEvents() {
                     type="url"
                     value={form.image}
                     onChange={handleChange}
+                    aria-invalid={Boolean(formErrors.image)}
                   />
                   {formErrors.image && (
                     <span className="field-error">{formErrors.image}</span>
@@ -316,7 +396,7 @@ export default function MyEvents() {
                   <button
                     type="submit"
                     className="publish-button"
-                    disabled={saving}
+                    disabled={saving || isOver(event, now)}
                   >
                     {saving ? 'Saving...' : 'Save Changes'}
                   </button>
@@ -327,6 +407,7 @@ export default function MyEvents() {
                     onClick={() => {
                       setEditingId(null)
                       setForm(null)
+                      setFormErrors({})
                       setError('')
                     }}
                   >

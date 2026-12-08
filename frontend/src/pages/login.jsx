@@ -1,6 +1,7 @@
 
 import { useState } from "react";
 import "../styles/auth.css";
+import Recaptcha from "../components/ui/Recaptcha";
 
 const API_URL =
   import.meta.env.VITE_API_URL || "http://localhost:3001";
@@ -15,6 +16,10 @@ function Login() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // reCAPTCHA verification state
+  const [recaptchaToken, setRecaptchaToken] = useState("");
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+
   const handleChange = (e) => {
     setFormData({
       ...formData,
@@ -25,6 +30,15 @@ function Login() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+
+    if (loading) return;
+
+    // Ensure the user has completed reCAPTCHA
+    if (!recaptchaToken) {
+      setError("Please complete the reCAPTCHA verification.");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -35,7 +49,10 @@ function Login() {
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(formData),
+          body: JSON.stringify({
+            ...formData,
+            recaptchaToken,
+          }),
         }
       );
 
@@ -43,7 +60,9 @@ function Login() {
 
       if (!response.ok) {
         throw new Error(
-          result.error || "Unable to log in."
+          result.fields?.[0]?.message ||
+          result.error ||
+          "Unable to log in."
         );
       }
 
@@ -54,8 +73,14 @@ function Login() {
       );
 
       window.location.assign("/");
+
     } catch (err) {
       setError(err.message);
+
+      // Reset CAPTCHA after an unsuccessful login attempt
+      setRecaptchaToken("");
+      setCaptchaResetKey((previous) => previous + 1);
+
     } finally {
       setLoading(false);
     }
@@ -106,10 +131,24 @@ function Login() {
             required
           />
 
+          {/* Google reCAPTCHA verification */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              margin: "16px 0",
+            }}
+          >
+            <Recaptcha
+              onVerify={setRecaptchaToken}
+              resetKey={captchaResetKey}
+            />
+          </div>
+
           <button
             type="submit"
             className="auth-button"
-            disabled={loading}
+            disabled={loading || !recaptchaToken}
           >
             {loading ? "Logging In..." : "Log In"}
           </button>

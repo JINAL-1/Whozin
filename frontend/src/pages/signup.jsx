@@ -1,6 +1,7 @@
 
 import { useState } from "react";
 import "../styles/auth.css";
+import Recaptcha from "../components/ui/Recaptcha";
 
 const API_URL =
   import.meta.env.VITE_API_URL || "http://localhost:3001";
@@ -18,6 +19,10 @@ function Signup() {
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // reCAPTCHA verification state
+  const [recaptchaToken, setRecaptchaToken] = useState("");
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+
   const handleChange = (e) => {
     setFormData({
       ...formData,
@@ -27,6 +32,8 @@ function Signup() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (loading) return;
 
     setError("");
     setSuccess("");
@@ -51,6 +58,12 @@ function Signup() {
       return;
     }
 
+    // Ensure reCAPTCHA verification is completed
+    if (!recaptchaToken) {
+      setError("Please complete the reCAPTCHA verification.");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -65,6 +78,7 @@ function Signup() {
             email: formData.email,
             password: formData.password,
             role: formData.role,
+            recaptchaToken,
           }),
         }
       );
@@ -101,10 +115,17 @@ function Signup() {
         confirmPassword: "",
         role: "attendee",
       });
+
     } catch (err) {
       setError(err.message);
+
     } finally {
       setLoading(false);
+
+      // CAPTCHA tokens can only be verified once.
+      // Reset after every submitted registration request.
+      setRecaptchaToken("");
+      setCaptchaResetKey((previous) => previous + 1);
     }
   };
 
@@ -191,10 +212,24 @@ function Signup() {
             <option value="organizer">Organizer</option>
           </select>
 
+          {/* Google reCAPTCHA verification */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              margin: "16px 0",
+            }}
+          >
+            <Recaptcha
+              onVerify={setRecaptchaToken}
+              resetKey={captchaResetKey}
+            />
+          </div>
+
           <button
             type="submit"
             className="auth-button"
-            disabled={loading}
+            disabled={loading || !recaptchaToken}
           >
             {loading
               ? "Creating Account..."

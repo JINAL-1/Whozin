@@ -14,12 +14,30 @@ const initialForm = {
   ticketType: "free",
 };
 
+// Get today's date in Thunder Bay's time zone
+function getTodayDate() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Toronto",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const year = parts.find((part) => part.type === "year").value;
+  const month = parts.find((part) => part.type === "month").value;
+  const day = parts.find((part) => part.type === "day").value;
+
+  return `${year}-${month}-${day}`;
+}
+
 export default function CreateEvent() {
   const [form, setForm] = useState(initialForm);
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const today = getTodayDate();
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -36,12 +54,38 @@ export default function CreateEvent() {
 
     setMessage("");
     setStatus("");
+
+    // Prevent selection of past dates
+    if (name === "date" && value && value < getTodayDate()) {
+      setErrors((previous) => ({
+        ...previous,
+        date: "Event date cannot be in the past.",
+      }));
+    }
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
 
+    if (loading) return;
+
     const validationErrors = validateEvent(form);
+
+    // Additional date validation
+    if (form.date && form.date < getTodayDate()) {
+      validationErrors.date =
+        "Event date must be today or a future date.";
+    }
+
+    // Require Thunder Bay in the location
+    if (
+      form.location.trim() &&
+      !/\bThunder\s+Bay\b/i.test(form.location)
+    ) {
+      validationErrors.location =
+        "Events must be located in Thunder Bay, Ontario.";
+    }
+
     setErrors(validationErrors);
 
     if (Object.keys(validationErrors).length > 0) {
@@ -55,7 +99,10 @@ export default function CreateEvent() {
     setStatus("");
 
     try {
-      const result = await createEvent(form);
+      const result = await createEvent({
+        ...form,
+        location: form.location.trim(),
+      });
 
       setStatus("success");
       setMessage(
@@ -139,10 +186,15 @@ export default function CreateEvent() {
                 id="date"
                 name="date"
                 type="date"
+                min={today}
                 value={form.date}
                 onChange={handleChange}
                 aria-invalid={Boolean(errors.date)}
+                aria-describedby="date-help"
               />
+              <small id="date-help">
+                Select today or a future date.
+              </small>
               {errors.date && (
                 <span className="field-error">{errors.date}</span>
               )}
@@ -170,11 +222,16 @@ export default function CreateEvent() {
               id="location"
               name="location"
               type="text"
-              placeholder="e.g. Thunder Bay Community Auditorium"
+              placeholder="e.g. Lakehead University, Thunder Bay, ON"
               value={form.location}
               onChange={handleChange}
               aria-invalid={Boolean(errors.location)}
+              aria-describedby="location-help"
             />
+            <small id="location-help">
+              Only events in Thunder Bay, Ontario, are allowed.
+              Include the venue or street address and Thunder Bay.
+            </small>
             {errors.location && (
               <span className="field-error">{errors.location}</span>
             )}
