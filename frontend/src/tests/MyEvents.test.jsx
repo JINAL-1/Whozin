@@ -98,6 +98,65 @@ describe('My Events page', () => {
     ).toBeInTheDocument()
   })
 
+  it('keeps the price when a paid event is edited', async () => {
+    getMyEvents.mockResolvedValue([
+      { ...testEvents[0], id: 3, title: 'Christmas Concert', ticket_price: '20.00' },
+    ])
+
+    render(<MyEvents />)
+    await screen.findByText('Christmas Concert')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Event' }))
+
+    expect(screen.getByLabelText('Ticket price (CAD) *')).toHaveValue(20)
+
+    fireEvent.change(screen.getByLabelText('Event title *'), {
+      target: { value: 'Christmas Concert at Hilldale' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    await waitFor(() => {
+      expect(updateEvent).toHaveBeenCalledWith(
+        3,
+        expect.objectContaining({ ticketType: 'paid', ticketPrice: '20' })
+      )
+    })
+  })
+
+  it('lets the organizer change the price of a paid event', async () => {
+    getMyEvents.mockResolvedValue([
+      { ...testEvents[0], id: 3, title: 'Christmas Concert', ticket_price: '20.00' },
+    ])
+
+    render(<MyEvents />)
+    await screen.findByText('Christmas Concert')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Event' }))
+
+    fireEvent.change(screen.getByLabelText('Ticket price (CAD) *'), {
+      target: { value: '0.10' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    expect(await screen.findByText('Paid tickets must cost at least $0.50.')).toBeInTheDocument()
+    expect(updateEvent).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Ticket price (CAD) *'), {
+      target: { value: '25' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+    await waitFor(() => {
+      expect(updateEvent).toHaveBeenCalledWith(3, expect.objectContaining({ ticketPrice: '25' }))
+    })
+  })
+
+  it('has no price box for a free event', async () => {
+    render(<MyEvents />)
+    await screen.findByText('Music Night')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Event' }))
+
+    expect(screen.queryByLabelText('Ticket price (CAD) *')).not.toBeInTheDocument()
+  })
+
   it('does not cancel an event if the user declines confirmation', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(false)
 

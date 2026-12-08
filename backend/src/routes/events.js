@@ -96,8 +96,23 @@ const eventValidation = [
 
   body('ticket_price')
     .optional()
-    .isFloat({ min: 0 })
-    .withMessage('Ticket price cannot be negative'),
+    .isFloat({ min: 0, max: 10000 })
+    .withMessage('Ticket price must be between $0 and $10,000')
+    .bail()
+    .custom((value) => {
+      // Dollars and cents only, and at least Stripe's $0.50 minimum for paid events.
+      if (!/^\d+(\.\d{1,2})?$/.test(String(value))) {
+        throw new Error('Ticket price can have at most 2 decimal places');
+      }
+
+      const price = Number(value);
+
+      if (price > 0 && price < 0.5) {
+        throw new Error('Paid tickets must cost at least $0.50');
+      }
+
+      return true;
+    }),
 
   body('capacity')
     .optional({ values: 'null' })
