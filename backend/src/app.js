@@ -5,6 +5,7 @@ const pool = require('./db');
 const authRoutes = require('./routes/auth');
 const eventRoutes = require('./routes/events');
 const registrationRoutes = require('./routes/registration');
+const adminRoutes = require('./routes/admin');
 
 const app = express();
 
@@ -33,6 +34,10 @@ app.use('/api/events', eventRoutes);
 
 //Free event registration routes
 app.use('/api/registrations', registrationRoutes);
+
+// Platform administrator routes
+app.use('/api/admin', adminRoutes);
+
 
 module.exports = app;
 

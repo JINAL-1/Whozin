@@ -58,18 +58,19 @@ describe('routes that need a login', () => {
   });
 
   it('lets a logged-in organizer see their events', async () => {
-    pool.query.mockResolvedValue([[]]);
+    pool.query.mockResolvedValueOnce([[{ ...organizer, account_status: 'active' }]]).mockResolvedValueOnce([[]]);
 
     const res = await request(app)
       .get('/api/events/mine')
       .set('Authorization', `Bearer ${tokenFor(organizer)}`);
 
     expect(res.status).toBe(200);
-    expect(pool.query).toHaveBeenCalledWith(expect.any(String), [organizer.id]);
+    expect(pool.query).toHaveBeenLastCalledWith(expect.stringContaining('organizer_id'), [organizer.id]);
   });
 
   it('lets a logged-in attendee register for a free event', async () => {
     pool.query
+      .mockResolvedValueOnce([[{ ...attendee, account_status: 'active' }]])
       .mockResolvedValueOnce([[{ id: 1, ticket_price: '0.00', status: 'published' }]])
       .mockResolvedValueOnce([{ insertId: 9 }]);
 
@@ -82,5 +83,32 @@ describe('routes that need a login', () => {
       attendee.id,
       1,
     ]);
+  });
+});
+
+
+describe('Current account authorization', () => {
+  it.each([
+    ['suspended account', [{ ...attendee, account_status: 'suspended' }], 403, 'Your account has been suspended.'],
+    ['deleted account', [], 401, 'This account no longer exists.'],
+    ['changed role', [{ ...attendee, role: 'organizer', account_status: 'active' }], 403, 'Your permissions have changed. Please log in again.'],
+  ])('rejects a valid JWT for a %s', async (_label, users, status, error) => {
+    pool.query.mockResolvedValueOnce([users]);
+    const res = await request(app).post('/api/registrations/1')
+      .set('Authorization', `Bearer ${tokenFor(attendee)}`);
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual({ error });
+    expect(pool.query).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects login with a correct password for a suspended account', async () => {
+    const bcrypt = require('bcrypt');
+    const password = 'testpassword123';
+    const password_hash = await bcrypt.hash(password, 4);
+    pool.query.mockResolvedValueOnce([[{ ...attendee, password_hash, account_status: 'suspended' }]]);
+    const res = await request(app).post('/api/auth/login').send({ email: attendee.email, password });
+    expect(res.status).toBe(403);
+    expect(res.body).not.toHaveProperty('token');
+    expect(res.body.error).toBe('Your account has been suspended. Please contact support.');
   });
 });

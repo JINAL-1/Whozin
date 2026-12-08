@@ -5,7 +5,10 @@ CREATE TABLE IF NOT EXISTS users (
   id INT AUTO_INCREMENT PRIMARY KEY,
   email VARCHAR(255) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
-  role ENUM('attendee', 'organizer') NOT NULL DEFAULT 'attendee',
+  role ENUM('attendee', 'organizer', 'admin')
+    NOT NULL DEFAULT 'attendee',
+  account_status ENUM('active', 'suspended')
+    NOT NULL DEFAULT 'active',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -20,7 +23,7 @@ CREATE TABLE IF NOT EXISTS events (
   image_url VARCHAR(500),
   ticket_price DECIMAL(8,2) NOT NULL DEFAULT 0.00,
   capacity INT,
-  status ENUM('published', 'cancelled') NOT NULL DEFAULT 'published',
+  status ENUM('published', 'cancelled', 'archived') NOT NULL DEFAULT 'published',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (organizer_id) REFERENCES users(id) ON DELETE CASCADE
 );

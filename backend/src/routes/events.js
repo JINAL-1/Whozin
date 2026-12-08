@@ -213,9 +213,9 @@ router.put(
         });
       }
 
-      if (events[0].status === 'cancelled') {
+      if (events[0].status !== 'published') {
         return res.status(400).json({
-          error: 'Cancelled events cannot be edited',
+          error: 'Only published events can be edited',
         });
       }
 
@@ -289,10 +289,10 @@ router.patch(
           error: 'You can only cancel your own events',
         });
       }
-
-      if (events[0].status === 'cancelled') {
+      
+      if (events[0].status !== 'published') {
         return res.status(400).json({
-          error: 'Event is already cancelled',
+          error: 'Only published events can be cancelled',
         });
       }
 
@@ -367,8 +367,13 @@ router.get('/:id', async (req, res) => {
       [Number(req.params.id)]
     );
 
-    if (events.length === 0) {
-      return res.status(404).json({ error: 'Event not found' });
+    if (
+      events.length === 0 ||
+      events[0].status === 'archived'
+    ) {
+      return res.status(404).json({
+        error: 'Event not found',
+      });
     }
 
     const event = events[0];

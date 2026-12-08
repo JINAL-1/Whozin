@@ -72,7 +72,7 @@ router.post(
 
     try {
       const [rows] = await pool.query(
-        'SELECT id, email, password_hash, role FROM users WHERE email = ?',
+        'SELECT id, email, password_hash, role, account_status FROM users WHERE email = ?',
         [email]
       );
       const user = rows[0];
@@ -81,6 +81,12 @@ router.post(
       // Same message for a wrong email or wrong password, so attackers can't tell which
       if (!passwordMatches) {
         return res.status(401).json({ error: 'Invalid email or password' });
+      }
+
+      if (user.account_status !== 'active') {
+        return res.status(403).json({
+          error: 'Your account has been suspended. Please contact support.',
+        });
       }
 
       const safeUser = { id: user.id, email: user.email, role: user.role };

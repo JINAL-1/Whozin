@@ -33,11 +33,12 @@ router.get('/mine', authenticateToken, async (req, res) => {
          e.capacity,
          e.status,
          CASE
-           WHEN e.status = 'cancelled' THEN 'cancelled'
-           WHEN TIMESTAMP(e.event_date, e.event_time) <= ?
-             THEN 'past'
-           ELSE 'upcoming'
-         END AS registration_status
+          WHEN e.status = 'archived' THEN 'archived'
+          WHEN e.status = 'cancelled' THEN 'cancelled'
+          WHEN TIMESTAMP(e.event_date, e.event_time) <= ?
+           THEN 'past'
+          ELSE 'upcoming'
+       END AS registration_status
        FROM registrations r
        JOIN events e ON r.event_id = e.id
        WHERE r.attendee_id = ?
@@ -98,6 +99,12 @@ router.get('/:eventId/ticket', authenticateToken, async (req, res) => {
     }
 
     const ticket = rows[0];
+
+    if (ticket.status === 'archived') {
+      return res.status(409).json({
+        error: 'This event is temporarily unavailable',
+      });
+    }
 
     if (ticket.status === 'cancelled') {
       return res.status(400).json({

@@ -100,6 +100,17 @@ describe('GET /api/events/recommended', () => {
     process.env.JWT_SECRET = SECRET;
   });
 
+  function mockActiveUser(role = 'attendee') {
+    pool.query.mockResolvedValueOnce([
+      [{
+        id: 5,
+        email: 'sam@lakeheadu.ca',
+        role,
+        account_status: 'active',
+      }],
+    ]);
+  }
+
   const recommended = (role = 'attendee') =>
     request(app)
       .get('/api/events/recommended')
@@ -109,6 +120,8 @@ describe('GET /api/events/recommended', () => {
       );
 
   it('returns recommended events', async () => {
+    mockActiveUser();
+
     const events = [
       { id: 1, title: 'Game Night', relevance_score: 3 },
       { id: 2, title: 'Winter Market', relevance_score: 0 },
@@ -123,9 +136,13 @@ describe('GET /api/events/recommended', () => {
   });
 
   it('only requests upcoming published events', async () => {
-    await recommended();
+    mockActiveUser();
 
-    const [sql] = pool.query.mock.calls[0];
+    const res = await recommended();
+
+    expect(res.status).toBe(200);
+
+    const [sql] = pool.query.mock.calls[1];
 
     expect(sql).toContain("e.status = 'published'");
     expect(sql).toContain(
@@ -134,9 +151,13 @@ describe('GET /api/events/recommended', () => {
   });
 
   it('excludes events the attendee already registered for', async () => {
-    await recommended();
+    mockActiveUser();
 
-    const [sql, params] = pool.query.mock.calls[0];
+    const res = await recommended();
+
+    expect(res.status).toBe(200);
+
+    const [sql, params] = pool.query.mock.calls[1];
 
     expect(sql).toContain('NOT EXISTS');
     expect(params[0]).toBe(5);
@@ -144,15 +165,21 @@ describe('GET /api/events/recommended', () => {
   });
 
   it('prioritizes relevant organizers and limits results', async () => {
-    await recommended();
+    mockActiveUser();
 
-    const [sql] = pool.query.mock.calls[0];
+    const res = await recommended();
+
+    expect(res.status).toBe(200);
+
+    const [sql] = pool.query.mock.calls[1];
 
     expect(sql).toContain('ORDER BY relevance_score DESC');
     expect(sql).toContain('LIMIT 12');
   });
 
   it('returns an empty list when no events are available', async () => {
+    mockActiveUser();
+
     pool.query.mockResolvedValueOnce([[]]);
 
     const res = await recommended();
@@ -170,9 +197,33 @@ describe('GET /api/events/recommended', () => {
   });
 
   it('rejects organizer accounts', async () => {
+    mockActiveUser('organizer');
+
     const res = await recommended('organizer');
 
     expect(res.status).toBe(403);
-    expect(pool.query).not.toHaveBeenCalled();
+    expect(res.body.error).toBe(
+      'Only attendees can view recommendations'
+    );
+    expect(pool.query).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Archived event visibility', () => {
+  it('prevents public access to archived events', async () => {
+    pool.query.mockResolvedValueOnce([
+      [{
+        id: 10,
+        title: 'Archived Event',
+        status: 'archived',
+        going_count: 3,
+      }],
+    ]);
+
+    const res = await request(app)
+      .get('/api/events/10');
+
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('Event not found');
   });
 });
