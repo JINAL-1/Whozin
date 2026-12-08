@@ -125,8 +125,8 @@ router.delete('/:eventId', authenticateToken, async (req, res) => {
   if (eventId === null) return undefined;
 
   try {
-    // Only free registrations can be cancelled here. A paid ticket stays,
-    // because cancelling it would mean giving the money back.
+    // Only free registrations can be cancelled here. Paid tickets are
+    // cancelled through POST /api/payments/refund/:eventId, which refunds them.
     const [result] = await pool.query(
       'DELETE FROM registrations WHERE attendee_id = ? AND event_id = ? AND amount_paid = 0',
       [req.user.id, eventId]
@@ -140,7 +140,7 @@ router.delete('/:eventId', authenticateToken, async (req, res) => {
 
       if (paid.length > 0) {
         return res.status(400).json({
-          error: 'Paid tickets cannot be cancelled online. Please contact the organizer for a refund.',
+          error: 'This is a paid ticket. Cancel it with a refund instead.',
         });
       }
 

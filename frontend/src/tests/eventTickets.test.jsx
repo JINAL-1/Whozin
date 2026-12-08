@@ -21,6 +21,7 @@ const STRIPE_URL = 'https://checkout.stripe.com/c/pay/cs_test_abc123'
 let ticket
 let checkoutReply
 let confirmReply
+let refundReply
 let fetchMock
 
 function reply(status, body) {
@@ -36,6 +37,11 @@ beforeEach(() => {
     return reply(created ? 201 : 200, { registered: true, eventId: 7, amountPaid: 20 })
   }
 
+  refundReply = () => {
+    ticket = { registered: false, paid: false }
+    return reply(200, { refunded: true, amountRefunded: 20 })
+  }
+
   fetchMock = vi.fn(async (input, options = {}) => {
     const url = new URL(String(input), 'http://localhost')
     const method = options.method ?? 'GET'
@@ -46,6 +52,7 @@ beforeEach(() => {
     if (url.pathname === '/api/registrations/7' && method === 'GET') return reply(200, ticket)
     if (url.pathname === '/api/payments/checkout/7' && method === 'POST') return checkoutReply
     if (url.pathname === '/api/payments/confirm' && method === 'POST') return confirmReply(options)
+    if (url.pathname === '/api/payments/refund/7' && method === 'POST') return refundReply()
 
     return reply(404, { error: 'Not found' })
   })
@@ -200,15 +207,73 @@ describe('coming back from Stripe', () => {
 })
 
 describe('a ticket that was already bought', () => {
-  it('is remembered when the page is opened again, without a Cancel button', async () => {
+  it('is remembered when the page is opened again, with a refund option instead of Cancel', async () => {
     ticket = { registered: true, paid: true }
     logInAs('attendee')
     renderTickets()
 
     expect(await screen.findByText('You have a ticket')).toBeInTheDocument()
-    expect(screen.getByText('Your ticket is paid. For a refund, please contact the organizer.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel ticket and get refund' })).toBeInTheDocument()
+    expect(screen.getByText('Refunds are available until the event starts.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Cancel registration' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Buy ticket/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('refunding a ticket', () => {
+  async function openRefund(user, going = 5) {
+    ticket = { registered: true, paid: true }
+    logInAs('attendee')
+    renderTickets('/events/7', going)
+    await user.click(await screen.findByRole('button', { name: 'Cancel ticket and get refund' }))
+  }
+
+  it('asks for confirmation before refunding', async () => {
+    const user = userEvent.setup()
+    await openRefund(user)
+
+    expect(
+      screen.getByText("Cancel your ticket? You'll get $20 back, and you won't be on the guest list anymore."),
+    ).toBeInTheDocument()
+    expect(callsTo('/api/payments/refund/7')).toHaveLength(0)
+  })
+
+  it('keeps the ticket when the attendee changes their mind', async () => {
+    const user = userEvent.setup()
+    await openRefund(user)
+
+    await user.click(screen.getByRole('button', { name: 'Keep my ticket' }))
+
+    expect(screen.getByText('You have a ticket')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel ticket and get refund' })).toBeInTheDocument()
+    expect(callsTo('/api/payments/refund/7')).toHaveLength(0)
+  })
+
+  it('refunds the ticket, updates the count and offers the ticket again', async () => {
+    const user = userEvent.setup()
+    await openRefund(user, 5)
+
+    await user.click(screen.getByRole('button', { name: 'Yes, refund $20' }))
+
+    expect(
+      await screen.findByText(
+        'Your ticket was cancelled and $20 was refunded. It can take 5 to 10 business days to show up on your card.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText('4 people are going')).toBeInTheDocument()
+    expect(await buyButton()).toBeInTheDocument()
+    expect(callsTo('/api/payments/refund/7')).toHaveLength(1)
+  })
+
+  it('keeps the ticket and explains when the refund fails', async () => {
+    const user = userEvent.setup()
+    refundReply = () => reply(400, { error: 'Refunds close when the event starts' })
+    await openRefund(user)
+
+    await user.click(screen.getByRole('button', { name: 'Yes, refund $20' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refunds close when the event starts')
+    expect(screen.getByText('You have a ticket')).toBeInTheDocument()
   })
 })
 

@@ -156,6 +156,10 @@ router.post('/confirm', authenticateToken, requireAttendee, requireStripe, async
       return res.status(400).json({ error: 'Invalid payment reference' });
     }
 
+    if (result.status === 'refunded') {
+      return res.status(409).json({ error: 'This ticket was refunded, so it is no longer valid' });
+    }
+
     return res.status(result.status === 'created' ? 201 : 200).json({
       registered: true,
       eventId: result.eventId,
@@ -172,6 +176,80 @@ router.post('/confirm', authenticateToken, requireAttendee, requireStripe, async
 
     console.error('Confirm payment error:', err.message);
     return res.status(500).json({ error: 'Could not save your ticket' });
+  }
+});
+
+// POST /api/payments/refund/:eventId
+// Cancels the attendee's paid ticket and refunds it in full through Stripe.
+// Allowed until the event starts, or any time if the event was cancelled.
+router.post('/refund/:eventId', authenticateToken, requireAttendee, requireStripe, async (req, res) => {
+  const eventId = Number(req.params.eventId);
+
+  if (!Number.isSafeInteger(eventId) || eventId <= 0) {
+    return res.status(400).json({ error: 'Invalid event ID' });
+  }
+
+  try {
+    const [tickets] = await pool.query(
+      `SELECT r.id, r.amount_paid, r.stripe_session_id, e.status,
+              TIMESTAMP(e.event_date, e.event_time) <= ? AS has_started
+       FROM registrations r
+       JOIN events e ON e.id = r.event_id
+       WHERE r.attendee_id = ? AND r.event_id = ?`,
+      [nowInThunderBay(), req.user.id, eventId]
+    );
+
+    if (tickets.length === 0) {
+      return res.status(404).json({ error: "You don't have a ticket for this event" });
+    }
+
+    const ticket = tickets[0];
+
+    if (!(Number(ticket.amount_paid) > 0) || !ticket.stripe_session_id) {
+      return res.status(400).json({ error: 'This registration is free, so there is nothing to refund' });
+    }
+
+    if (ticket.status !== 'cancelled' && ticket.has_started) {
+      return res.status(400).json({ error: 'Refunds close when the event starts' });
+    }
+
+    // The payment to refund is the one behind the Checkout Session we saved.
+    const session = await stripe.getCheckoutSession(ticket.stripe_session_id);
+
+    if (!session.payment_intent) {
+      console.error('Refund error: no payment for session', ticket.stripe_session_id);
+      return res.status(502).json({ error: "We couldn't refund your ticket. Please try again." });
+    }
+
+    let refund = null;
+
+    try {
+      refund = await stripe.refundPayment(session.payment_intent, `refund-${ticket.stripe_session_id}`);
+    } catch (err) {
+      // Already refunded (e.g. from the Stripe dashboard): remove the ticket anyway.
+      if (!(err instanceof stripe.StripeError && err.code === 'charge_already_refunded')) throw err;
+    }
+
+    // Only once Stripe has accepted the refund: keep a record of it, so the
+    // payment can't be turned back into a ticket, then remove the ticket.
+    const amountRefunded = refund ? Number(refund.amount) / 100 : Number(ticket.amount_paid);
+
+    await pool.query(
+      `INSERT IGNORE INTO refunded_payments (stripe_session_id, attendee_id, event_id, amount_refunded)
+       VALUES (?, ?, ?, ?)`,
+      [ticket.stripe_session_id, req.user.id, eventId, amountRefunded]
+    );
+    await pool.query('DELETE FROM registrations WHERE id = ?', [ticket.id]);
+
+    return res.json({ refunded: true, amountRefunded });
+  } catch (err) {
+    if (err instanceof stripe.StripeError) {
+      console.error('Stripe refund error:', err.message);
+      return res.status(502).json({ error: "We couldn't refund your ticket. Please try again." });
+    }
+
+    console.error('Refund error:', err.message);
+    return res.status(500).json({ error: 'Could not refund your ticket' });
   }
 });
 

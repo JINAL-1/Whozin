@@ -207,6 +207,7 @@ describe('POST /api/payments/checkout/:eventId', () => {
 describe('POST /api/payments/confirm', () => {
   it('saves the ticket once Stripe says it is paid', async () => {
     const fetch = stripeReplies({ body: paidSession });
+    pool.query.mockResolvedValueOnce([[]]); // not refunded
     pool.query.mockResolvedValueOnce([{ insertId: 12 }]);
 
     const res = await confirm('cs_test_abc123');
@@ -222,12 +223,24 @@ describe('POST /api/payments/confirm', () => {
 
   it('is safe to confirm the same payment twice', async () => {
     stripeReplies({ body: paidSession });
+    pool.query.mockResolvedValueOnce([[]]); // not refunded
     pool.query.mockRejectedValueOnce(Object.assign(new Error('Duplicate entry'), { code: 'ER_DUP_ENTRY' }));
 
     const res = await confirm('cs_test_abc123');
 
     expect(res.status).toBe(200);
     expect(res.body.registered).toBe(true);
+  });
+
+  it("won't bring back a ticket that was refunded", async () => {
+    stripeReplies({ body: paidSession });
+    pool.query.mockResolvedValueOnce([[{ stripe_session_id: 'cs_test_abc123' }]]);
+
+    const res = await confirm('cs_test_abc123');
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('This ticket was refunded, so it is no longer valid');
+    expect(pool.query).toHaveBeenCalledTimes(1);
   });
 
   it("doesn't save a ticket when the payment hasn't gone through", async () => {
@@ -270,6 +283,154 @@ describe('POST /api/payments/confirm', () => {
     const res = await request(app).post('/api/payments/confirm').send({ sessionId: 'cs_test_abc123' });
 
     expect(res.status).toBe(401);
+  });
+});
+
+describe('POST /api/payments/refund/:eventId', () => {
+  const paidTicket = {
+    id: 12,
+    amount_paid: '20.00',
+    stripe_session_id: 'cs_test_abc123',
+    status: 'published',
+    has_started: 0,
+  };
+
+  const refund = (eventId, role = 'attendee') =>
+    request(app)
+      .post(`/api/payments/refund/${eventId}`)
+      .set('Authorization', `Bearer ${tokenFor(role)}`);
+
+  it('refunds the payment through Stripe, records it and removes the ticket', async () => {
+    pool.query
+      .mockResolvedValueOnce([[paidTicket]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }])
+      .mockResolvedValueOnce([{ affectedRows: 1 }]);
+    const fetch = stripeReplies(
+      { body: { ...paidSession, payment_intent: 'pi_test_123' } },
+      { body: { id: 're_test_1', amount: 2000, status: 'succeeded' } }
+    );
+
+    const res = await refund(7);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ refunded: true, amountRefunded: 20 });
+
+    expect(fetch.mock.calls[0][0]).toBe('https://api.stripe.com/v1/checkout/sessions/cs_test_abc123');
+    const [refundUrl, refundOptions] = fetch.mock.calls[1];
+    expect(refundUrl).toBe('https://api.stripe.com/v1/refunds');
+    expect(new URLSearchParams(refundOptions.body).get('payment_intent')).toBe('pi_test_123');
+    expect(refundOptions.headers['Idempotency-Key']).toBe('refund-cs_test_abc123');
+
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT IGNORE INTO refunded_payments'),
+      ['cs_test_abc123', 5, 7, 20]
+    );
+    expect(pool.query).toHaveBeenCalledWith('DELETE FROM registrations WHERE id = ?', [12]);
+  });
+
+  it("only looks at the logged-in attendee's own ticket", async () => {
+    pool.query.mockResolvedValueOnce([[]]);
+
+    await refund(7);
+
+    const [sql, params] = pool.query.mock.calls[0];
+    expect(sql).toContain('r.attendee_id = ? AND r.event_id = ?');
+    expect(params.slice(1)).toEqual([5, 7]);
+  });
+
+  it('keeps the ticket when Stripe refuses the refund', async () => {
+    pool.query.mockResolvedValueOnce([[paidTicket]]);
+    stripeReplies(
+      { body: { ...paidSession, payment_intent: 'pi_test_123' } },
+      { status: 400, body: { error: { message: 'Refund failed', code: 'insufficient_funds' } } }
+    );
+
+    const res = await refund(7);
+
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({ error: "We couldn't refund your ticket. Please try again." });
+    expect(pool.query).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes the ticket when the payment was already refunded in Stripe', async () => {
+    pool.query
+      .mockResolvedValueOnce([[paidTicket]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }])
+      .mockResolvedValueOnce([{ affectedRows: 1 }]);
+    stripeReplies(
+      { body: { ...paidSession, payment_intent: 'pi_test_123' } },
+      { status: 400, body: { error: { message: 'Already refunded', code: 'charge_already_refunded' } } }
+    );
+
+    const res = await refund(7);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ refunded: true, amountRefunded: 20 });
+    expect(pool.query).toHaveBeenCalledWith('DELETE FROM registrations WHERE id = ?', [12]);
+  });
+
+  it('refuses a refund once the event has started', async () => {
+    pool.query.mockResolvedValueOnce([[{ ...paidTicket, has_started: 1 }]]);
+
+    const res = await refund(7);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Refunds close when the event starts');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('still refunds a cancelled event after its start time', async () => {
+    pool.query
+      .mockResolvedValueOnce([[{ ...paidTicket, status: 'cancelled', has_started: 1 }]])
+      .mockResolvedValueOnce([{ affectedRows: 1 }])
+      .mockResolvedValueOnce([{ affectedRows: 1 }]);
+    stripeReplies(
+      { body: { ...paidSession, payment_intent: 'pi_test_123' } },
+      { body: { id: 're_test_1', amount: 2000 } }
+    );
+
+    const res = await refund(7);
+
+    expect(res.status).toBe(200);
+  });
+
+  it('sends free registrations to the normal cancel', async () => {
+    pool.query.mockResolvedValueOnce([[{ ...paidTicket, amount_paid: '0.00', stripe_session_id: null }]]);
+
+    const res = await refund(7);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('This registration is free, so there is nothing to refund');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when the attendee has no ticket', async () => {
+    pool.query.mockResolvedValueOnce([[]]);
+
+    const res = await refund(7);
+
+    expect(res.status).toBe(404);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('only lets attendees ask for refunds', async () => {
+    const res = await refund(7, 'organizer');
+
+    expect(res.status).toBe(403);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('needs a login', async () => {
+    const res = await request(app).post('/api/payments/refund/7');
+
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects an invalid event id', async () => {
+    const res = await refund('abc');
+
+    expect(res.status).toBe(400);
+    expect(pool.query).not.toHaveBeenCalled();
   });
 });
 

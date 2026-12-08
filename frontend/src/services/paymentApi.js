@@ -51,3 +51,14 @@ export async function confirmPayment(sessionId) {
   const result = await paymentRequest('/confirm', { sessionId }, "We couldn't check your payment.")
   return { created: result.status === 201, amountPaid: result.amountPaid }
 }
+
+// Cancels the attendee's paid ticket and refunds it through Stripe.
+// Resolves to the amount refunded, in dollars.
+export async function refundTicket(eventId) {
+  const result = await paymentRequest(
+    `/refund/${encodeURIComponent(eventId)}`,
+    null,
+    "We couldn't refund your ticket. Please try again.",
+  )
+  return result.amountRefunded
+}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ROUTES } from '../../routes.js'
-import { confirmPayment, startCheckout } from '../../services/paymentApi.js'
+import { confirmPayment, refundTicket, startCheckout } from '../../services/paymentApi.js'
 import { redirectTo } from '../../services/redirect.js'
 import {
   cancelRegistration,
@@ -40,6 +40,8 @@ function EventRegistration({ eventId, initialGoing = 0, price = 0 }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  // A refund is money, so the attendee confirms it on the page first.
+  const [confirmingRefund, setConfirmingRefund] = useState(false)
   // One confirmation per payment, even if React runs the effect twice.
   const confirmation = useRef({ sessionId: null, promise: null })
 
@@ -140,6 +142,32 @@ function EventRegistration({ eventId, initialGoing = 0, price = 0 }) {
     }
   }
 
+  const handleRefund = async () => {
+    setBusy(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const amountRefunded = await refundTicket(eventId)
+      setStatus({ key: statusKey, registered: false, paid: false })
+      setGoing((count) => Math.max(0, count - 1))
+      setConfirmingRefund(false)
+      setMessage(
+        `Your ticket was cancelled and ${formatPrice(amountRefunded ?? price)} was refunded. ` +
+          'It can take 5 to 10 business days to show up on your card.',
+      )
+    } catch (requestError) {
+      if (requestError.status === 404) {
+        setStatus({ key: statusKey, registered: false, paid: false })
+        setConfirmingRefund(false)
+      } else {
+        setError(requestError.message || "We couldn't refund your ticket. Please try again.")
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const handleCancel = async () => {
     setBusy(true)
     setError('')
@@ -216,10 +244,30 @@ function EventRegistration({ eventId, initialGoing = 0, price = 0 }) {
         <>
           <div className="event-registration__registered">
             <p className="event-registration__badge">You have a ticket</p>
+            {!confirmingRefund && (
+              <Button variant="secondary" size="sm" onClick={() => setConfirmingRefund(true)} disabled={busy}>
+                Cancel ticket and get refund
+              </Button>
+            )}
           </div>
-          <p className="event-registration__note">
-            Your ticket is paid. For a refund, please contact the organizer.
-          </p>
+
+          {confirmingRefund ? (
+            <div className="event-registration__confirm" role="group" aria-label="Confirm refund">
+              <p>
+                Cancel your ticket? You'll get {priceLabel} back, and you won't be on the guest list anymore.
+              </p>
+              <div className="event-registration__registered">
+                <Button size="sm" onClick={handleRefund} disabled={busy}>
+                  {busy ? 'Refunding...' : `Yes, refund ${priceLabel}`}
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setConfirmingRefund(false)} disabled={busy}>
+                  Keep my ticket
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="event-registration__note">Refunds are available until the event starts.</p>
+          )}
         </>
       )}
 

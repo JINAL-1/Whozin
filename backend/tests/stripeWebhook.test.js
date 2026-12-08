@@ -45,6 +45,7 @@ afterEach(() => {
 
 describe('POST /api/payments/webhook', () => {
   it('saves the ticket when Stripe reports a completed checkout', async () => {
+    pool.query.mockResolvedValueOnce([[]]); // not refunded
     pool.query.mockResolvedValueOnce([{ insertId: 12 }]);
 
     const res = await send(eventOf('checkout.session.completed'));
@@ -58,6 +59,7 @@ describe('POST /api/payments/webhook', () => {
   });
 
   it('also saves the ticket for a payment confirmed after checkout', async () => {
+    pool.query.mockResolvedValueOnce([[]]); // not refunded
     pool.query.mockResolvedValueOnce([{ insertId: 12 }]);
 
     const res = await send(eventOf('checkout.session.async_payment_succeeded'));
@@ -66,12 +68,23 @@ describe('POST /api/payments/webhook', () => {
   });
 
   it('does nothing when the ticket was already saved by the success page', async () => {
+    pool.query.mockResolvedValueOnce([[]]); // not refunded
     pool.query.mockRejectedValueOnce(Object.assign(new Error('Duplicate entry'), { code: 'ER_DUP_ENTRY' }));
 
     const res = await send(eventOf('checkout.session.completed'));
 
     expect(res.status).toBe(200);
     expect(res.body.ticket).toBe('exists');
+  });
+
+  it("doesn't turn a refunded payment back into a ticket", async () => {
+    pool.query.mockResolvedValueOnce([[{ stripe_session_id: 'cs_test_abc123' }]]);
+
+    const res = await send(eventOf('checkout.session.completed'));
+
+    expect(res.status).toBe(200);
+    expect(res.body.ticket).toBe('refunded');
+    expect(pool.query).toHaveBeenCalledTimes(1);
   });
 
   it("doesn't save a ticket for a checkout that isn't paid yet", async () => {

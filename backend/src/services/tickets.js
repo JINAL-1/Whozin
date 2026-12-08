@@ -18,6 +18,17 @@ async function recordPaidTicket(session) {
   // Stripe sends amounts in cents.
   const amountPaid = Number(session.amount_total) / 100;
 
+  // Stripe still calls a refunded checkout "paid", so a refunded payment
+  // must never become a ticket again (e.g. from the Back button or a webhook retry).
+  const [refunds] = await pool.query(
+    'SELECT stripe_session_id FROM refunded_payments WHERE stripe_session_id = ?',
+    [session.id]
+  );
+
+  if (refunds.length > 0) {
+    return { status: 'refunded', attendeeId, eventId, amountPaid };
+  }
+
   try {
     await pool.query(
       `INSERT INTO registrations (attendee_id, event_id, amount_paid, stripe_session_id)

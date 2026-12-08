@@ -146,15 +146,13 @@ describe('DELETE /api/registrations/:eventId', () => {
     expect(res.body.error).toBe('You are not registered for this event');
   });
 
-  it('keeps a paid ticket and explains how to get a refund', async () => {
+  it('keeps a paid ticket and points to the refund instead', async () => {
     pool.query.mockResolvedValueOnce([{ affectedRows: 0 }]).mockResolvedValueOnce([[{ id: 9 }]]);
 
     const res = await cancel(1);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe(
-      'Paid tickets cannot be cancelled online. Please contact the organizer for a refund.'
-    );
+    expect(res.body.error).toBe('This is a paid ticket. Cancel it with a refund instead.');
   });
 
   it('needs a login', async () => {
