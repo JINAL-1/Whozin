@@ -26,10 +26,8 @@ function AdminDashboard() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true)
-    setError('')
-
+  // Only sets state after the requests finish, so it can run from the effect below.
+  const fetchDashboard = useCallback(async () => {
     try {
       const [userData, eventData] = await Promise.all([
         getAdminUsers(),
@@ -38,6 +36,7 @@ function AdminDashboard() {
 
       setUsers(userData)
       setEvents(eventData)
+      setError('')
     } catch (err) {
       setError(err.message || 'Unable to load dashboard data.')
     } finally {
@@ -45,9 +44,16 @@ function AdminDashboard() {
     }
   }, [])
 
+  // Refresh buttons and actions show the loading state, then fetch again.
+  const loadDashboard = useCallback(() => {
+    setLoading(true)
+    setError('')
+    return fetchDashboard()
+  }, [fetchDashboard])
+
   useEffect(() => {
-    loadDashboard()
-  }, [loadDashboard])
+    fetchDashboard()
+  }, [fetchDashboard])
 
   const changeTab = (tab) => {
     setNotice('')
