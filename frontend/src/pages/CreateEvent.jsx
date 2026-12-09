@@ -12,6 +12,7 @@ const initialForm = {
   location: "",
   image: "",
   ticketType: "free",
+  ticketPrice: "",
 };
 
 // Get today's date in Thunder Bay's time zone
@@ -297,6 +298,32 @@ export default function CreateEvent() {
               <span className="field-error">{errors.ticketType}</span>
             )}
           </fieldset>
+
+          {form.ticketType === "paid" && (
+            <div className="form-field">
+              <label htmlFor="ticketPrice">Ticket price (CAD) *</label>
+              <input
+                id="ticketPrice"
+                name="ticketPrice"
+                type="number"
+                min="0.50"
+                max="10000"
+                step="0.01"
+                inputMode="decimal"
+                placeholder="e.g. 20"
+                value={form.ticketPrice}
+                onChange={handleChange}
+                aria-invalid={Boolean(errors.ticketPrice)}
+                aria-describedby="ticketPrice-help"
+              />
+              <small id="ticketPrice-help">
+                Attendees pay this on Stripe's secure checkout.
+              </small>
+              {errors.ticketPrice && (
+                <span className="field-error">{errors.ticketPrice}</span>
+              )}
+            </div>
+          )}
 
           {message && (
             <div

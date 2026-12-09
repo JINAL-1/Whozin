@@ -75,6 +75,21 @@ export function validateEvent(form) {
     errors.ticketType = "Select a valid ticket option.";
   }
 
+  // Paid events need a price that Stripe can charge
+  if (form.ticketType === "paid") {
+    const price = String(form.ticketPrice ?? "").trim();
+
+    if (!price) {
+      errors.ticketPrice = "Enter a ticket price for a paid event.";
+    } else if (!/^\d+(\.\d{1,2})?$/.test(price)) {
+      errors.ticketPrice = "Enter a price in dollars, like 20 or 12.50.";
+    } else if (Number(price) < 0.5) {
+      errors.ticketPrice = "Paid tickets must cost at least $0.50.";
+    } else if (Number(price) > 10000) {
+      errors.ticketPrice = "Ticket price can't be more than $10,000.";
+    }
+  }
+
   // Optional event image URL validation
   if (form.image?.trim()) {
     try {

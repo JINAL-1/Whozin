@@ -5,6 +5,11 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001'
 const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true'
 const DEMO_STORAGE_KEY = 'whozin-demo-events'
 
+// The ticket price to save: what the organizer entered for a paid event, 0 for a free one.
+function ticketPriceOf(form) {
+  return form.ticketType === 'paid' ? Number(form.ticketPrice) : 0
+}
+
 function getDemoEvents() {
   let createdEvents = []
 
@@ -42,7 +47,7 @@ function toSearchableEvent(eventData) {
     id: `demo-${Date.now()}`,
     startsAt,
     category: eventData.category || 'Community',
-    price: eventData.ticketType === 'free' ? 0 : undefined,
+    price: ticketPriceOf(eventData),
   }
 }
 
@@ -75,7 +80,7 @@ export async function createEvent(eventData) {
     event_time: eventData.time,
     location: eventData.location,
     image_url: eventData.image || null,
-    ticket_price: 0,
+    ticket_price: ticketPriceOf(eventData),
     capacity: null,
   }
 
@@ -219,7 +224,7 @@ export async function updateEvent(id, form) {
       event_time: form.time,
       location: form.location,
       image_url: form.image || null,
-      ticket_price: 0,
+      ticket_price: ticketPriceOf(form),
       capacity: null,
     }),
   });
