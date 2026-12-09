@@ -72,7 +72,9 @@ function Login() {
         JSON.stringify(result.user)
       );
 
-      window.location.assign("/");
+      window.location.assign(
+        result.user.role === "admin" ? "/admin" : "/"
+      );
 
     } catch (err) {
       setError(err.message);

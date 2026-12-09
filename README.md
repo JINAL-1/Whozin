@@ -219,7 +219,7 @@ npm run lint
 npm run build
 ```
 
-**Final result (December 9, 2026, all P5 branches merged): 163/163 backend tests passed across 8 suites, and 133/133 frontend tests passed across 11 test files.** ESLint and the Vite production build also completed with no errors.
+**Final result (December 9, 2026, all P5 branches merged): 163/163 backend tests passed across 8 suites, and 134/134 frontend tests passed across 11 test files.** ESLint and the Vite production build also completed with no errors.
 
 | Area | Test files | Covers |
 |---|---|---|

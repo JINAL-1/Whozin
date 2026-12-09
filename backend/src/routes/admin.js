@@ -209,6 +209,7 @@ router.get('/events/:id/registrations', async (req, res) => {
               r.event_id,
               r.attendee_id,
               r.registered_at,
+              r.amount_paid,
               u.email AS attendee_email,
               e.ticket_price AS current_event_price
        FROM registrations r

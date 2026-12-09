@@ -200,6 +200,19 @@ describe('account in the navbar', () => {
     expect(within(nav).queryByRole('link', { name: 'My events' })).not.toBeInTheDocument()
   })
 
+  it('links admins to the admin dashboard and hides organizer pages', async () => {
+    logInAs('admin')
+    renderApp('/')
+    await homeEventsLoaded()
+    const nav = mainNav()
+
+    expect(within(nav).getByText('Admin')).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'Admin dashboard' })).toHaveAttribute('href', '/admin')
+    expect(within(nav).getByRole('link', { name: 'Find events' })).toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'Create event' })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'My tickets' })).not.toBeInTheDocument()
+  })
+
   it('logs out and goes back to the homepage', async () => {
     const user = userEvent.setup()
     logInAs('organizer')
