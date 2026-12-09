@@ -219,11 +219,11 @@ npm run lint
 npm run build
 ```
 
-**Latest result (December 9, 2026, `main`): 123/123 backend tests passed across 7 suites, and 133/133 frontend tests passed across 11 test files.** The Vite production build also completed. Rerun both suites on the latest commit, since results change as the final branches are merged.
+**Final result (December 9, 2026, all P5 branches merged): 163/163 backend tests passed across 8 suites, and 133/133 frontend tests passed across 11 test files.** ESLint and the Vite production build also completed with no errors.
 
 | Area | Test files | Covers |
 |---|---|---|
-| Backend | `auth`, `getEvent`, `searchEvents`, `registration`, `eventPrice`, `payments`, `stripeWebhook` | Login checks, events, upcoming-only search, registration and cancel, ticket price validation, checkout, payment confirmation, refunds, webhook signatures |
+| Backend | `auth`, `admin`, `getEvent`, `searchEvents`, `registration`, `eventPrice`, `payments`, `stripeWebhook` | Login and account status checks, admin moderation, events, upcoming-only search, registration and cancel, ticket price validation, checkout, payment confirmation, refunds, webhook signatures |
 | Frontend | `components`, `navigation`, `homepage`, `SearchEvents`, `CreateEvent`, `MyEvents`, `shareEvent`, `eventTiming`, `eventRegistration`, `eventTickets`, `eventApiPrice` | Shared components and routing, homepage, search, event forms and validation, event page and sharing, hiding started events, registration, ticket purchase and refund |
 
 Some tests mock the API, database or Stripe, so they are not end-to-end tests. The team also tested the full payment flow manually against a Stripe sandbox and the deployed Vercel, Render and Aiven setup.
