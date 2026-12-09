@@ -46,8 +46,36 @@ function AdminDashboard() {
   }, [])
 
   useEffect(() => {
-    loadDashboard()
-  }, [loadDashboard])
+  let cancelled = false
+
+  const loadInitialDashboard = async () => {
+    try {
+      const [userData, eventData] = await Promise.all([
+        getAdminUsers(),
+        getAdminEvents(),
+      ])
+
+      if (!cancelled) {
+        setUsers(userData)
+        setEvents(eventData)
+      }
+    } catch (err) {
+      if (!cancelled) {
+        setError(err.message || 'Unable to load dashboard data.')
+      }
+    } finally {
+      if (!cancelled) {
+        setLoading(false)
+      }
+    }
+  }
+
+  loadInitialDashboard()
+
+  return () => {
+    cancelled = true
+  }
+}, [])
 
   const changeTab = (tab) => {
     setNotice('')
