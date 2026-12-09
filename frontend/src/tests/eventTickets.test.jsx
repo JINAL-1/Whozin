@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -183,7 +183,8 @@ describe('coming back from Stripe', () => {
 
     await screen.findByText('You have a ticket')
 
-    expect(screen.getByTestId('address')).toHaveTextContent(/^\/events\/7$/)
+    // React Router updates the address in a separate render, so wait for it.
+    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent(/^\/events\/7$/))
   })
 
   it("shows the server's message when the payment didn't go through", async () => {
@@ -202,7 +203,7 @@ describe('coming back from Stripe', () => {
     expect(await screen.findByText("Payment cancelled. You haven't been charged.")).toBeInTheDocument()
     expect(await buyButton()).toBeInTheDocument()
     expect(callsTo('/api/payments/confirm')).toHaveLength(0)
-    expect(screen.getByTestId('address')).toHaveTextContent(/^\/events\/7$/)
+    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent(/^\/events\/7$/))
   })
 })
 
