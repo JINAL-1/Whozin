@@ -95,6 +95,8 @@ export default function MyEvents() {
       location: event.location,
       image: event.image_url || '',
       ticketType: Number(event.ticket_price) > 0 ? 'paid' : 'free',
+      // Load the saved price so editing a paid event keeps its price.
+      ticketPrice: Number(event.ticket_price) > 0 ? String(Number(event.ticket_price)) : '',
     })
   }
 
@@ -376,6 +378,27 @@ export default function MyEvents() {
                     <span className="field-error">{formErrors.location}</span>
                   )}
                 </div>
+
+                {form.ticketType === 'paid' && (
+                  <div className="form-field">
+                    <label htmlFor="edit-ticketPrice">Ticket price (CAD) *</label>
+                    <input
+                      id="edit-ticketPrice"
+                      name="ticketPrice"
+                      type="number"
+                      min="0.50"
+                      max="10000"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={form.ticketPrice}
+                      onChange={handleChange}
+                      aria-invalid={Boolean(formErrors.ticketPrice)}
+                    />
+                    {formErrors.ticketPrice && (
+                      <span className="field-error">{formErrors.ticketPrice}</span>
+                    )}
+                  </div>
+                )}
 
                 <div className="form-field">
                   <label htmlFor="edit-image">Image URL</label>
