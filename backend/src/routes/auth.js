@@ -137,7 +137,7 @@ router.post(
       }
 
       const [rows] = await pool.query(
-        'SELECT id, email, password_hash, role FROM users WHERE email = ?',
+        'SELECT id, email, password_hash, role, account_status FROM users WHERE email = ?',
         [email]
       );
 
@@ -150,6 +150,12 @@ router.post(
       if (!passwordMatches) {
         return res.status(401).json({
           error: 'Invalid email or password'
+        });
+      }
+
+      if (user.account_status !== 'active') {
+        return res.status(403).json({
+          error: 'Your account has been suspended. Please contact support.',
         });
       }
 
