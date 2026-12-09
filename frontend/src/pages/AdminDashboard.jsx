@@ -506,24 +506,32 @@ function AdminDashboard() {
               <table className="admin-table">
                 <thead>
                   <tr>
-                    <th>Attendee</th>
-                    <th>Registration ID</th>
-                    <th>Registered On</th>
+                  <th>Attendee</th>
+                  <th>Registration ID</th>
+                  <th>Registered On</th>
+                  <th>Amount Paid (CAD)</th>
                   </tr>
                 </thead>
 
                 <tbody>
                   {registrations.map((registration) => (
                     <tr key={registration.registration_id}>
-                      <td>{registration.attendee_email}</td>
-                      <td>{registration.registration_id}</td>
-                      <td>{formatDate(registration.registered_at)}</td>
+                    <td>{registration.attendee_email}</td>
+                    <td>{registration.registration_id}</td>
+                    <td>{formatDate(registration.registered_at)}</td>
+                    <td>
+                      {registration.amount_paid == null
+                        ? 'Unavailable'
+                        : Number(registration.amount_paid) > 0
+                          ? `$${Number(registration.amount_paid).toFixed(2)}`
+                          : 'Free'}
+                    </td>
                     </tr>
                   ))}
 
                   {registrations.length === 0 && (
                     <tr>
-                      <td colSpan="3" className="admin-empty">
+                        <td colSpan="4" className="admin-empty">
                         No registrations found for this event.
                       </td>
                     </tr>
