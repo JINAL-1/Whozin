@@ -37,18 +37,23 @@ beforeAll(() => {
   process.env.JWT_SECRET = SECRET;
 });
 
+// The login check may look the organizer up in the database, so answer that
+// lookup separately and only count the queries that touch events.
+const organizer = { id: 3, email: 'org@lakeheadu.ca', role: 'organizer', account_status: 'active' };
+const isUserLookup = (sql) => /FROM\s+users/i.test(sql);
+const eventQueries = () => pool.query.mock.calls.filter(([sql]) => !isUserLookup(sql));
+
 beforeEach(() => {
   pool.query.mockReset();
+  pool.query.mockImplementation(async (sql) => (isUserLookup(sql) ? [[organizer]] : [{ insertId: 7 }]));
 });
 
 describe('ticket price when creating an event', () => {
   it.each([0, 20, 12.5, '19.99', 0.5, 10000])('saves the price %p', async (price) => {
-    pool.query.mockResolvedValueOnce([{ insertId: 7 }]);
-
     const res = await create({ ticket_price: price });
 
     expect(res.status).toBe(201);
-    const params = pool.query.mock.calls[0][1];
+    const params = eventQueries()[0][1];
     expect(Number(params[7])).toBe(Number(price));
   });
 
@@ -63,7 +68,7 @@ describe('ticket price when creating an event', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe(error);
-    expect(pool.query).not.toHaveBeenCalled();
+    expect(eventQueries()).toHaveLength(0);
   });
 });
 
@@ -73,6 +78,6 @@ describe('ticket price when editing an event', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('Paid tickets must cost at least $0.50');
-    expect(pool.query).not.toHaveBeenCalled();
+    expect(eventQueries()).toHaveLength(0);
   });
 });
