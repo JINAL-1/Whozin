@@ -6,7 +6,7 @@ import Logo from '../brand/Logo.jsx'
 import Button from '../ui/Button.jsx'
 import './Navbar.css'
 
-const ROLE_LABELS = { attendee: 'Attendee', organizer: 'Organizer' }
+const ROLE_LABELS = { attendee: 'Attendee', organizer: 'Organizer', admin: 'Admin' }
 
 // setTimeout can't wait longer than about 24 days.
 const MAX_TIMER = 2 ** 31 - 1
