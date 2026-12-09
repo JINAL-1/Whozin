@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import {
   getAdminUsers,
@@ -26,28 +26,48 @@ function AdminDashboard() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true)
-    setError('')
-
-    try {
-      const [userData, eventData] = await Promise.all([
-        getAdminUsers(),
-        getAdminEvents(),
-      ])
-
-      setUsers(userData)
-      setEvents(eventData)
-    } catch (err) {
-      setError(err.message || 'Unable to load dashboard data.')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  // Bumped by the refresh buttons and after actions to load the data again.
+  const [reloadCount, setReloadCount] = useState(0)
 
   useEffect(() => {
-    loadDashboard()
-  }, [loadDashboard])
+    let active = true
+
+    async function load() {
+      let result
+
+      try {
+        const [userData, eventData] = await Promise.all([
+          getAdminUsers(),
+          getAdminEvents(),
+        ])
+        result = { userData, eventData }
+      } catch (err) {
+        result = { error: err.message || 'Unable to load dashboard data.' }
+      }
+
+      if (!active) return
+
+      if (result.error) {
+        setError(result.error)
+      } else {
+        setUsers(result.userData)
+        setEvents(result.eventData)
+      }
+      setLoading(false)
+    }
+
+    load()
+
+    return () => {
+      active = false
+    }
+  }, [reloadCount])
+
+  const loadDashboard = () => {
+    setLoading(true)
+    setError('')
+    setReloadCount((count) => count + 1)
+  }
 
   const changeTab = (tab) => {
     setNotice('')
@@ -82,7 +102,7 @@ function AdminDashboard() {
           : 'User account suspended successfully.'
       )
 
-      await loadDashboard()
+      loadDashboard()
     } catch (err) {
       setError(err.message)
     } finally {
@@ -116,7 +136,7 @@ function AdminDashboard() {
           : 'Event archived successfully.'
       )
 
-      await loadDashboard()
+      loadDashboard()
     } catch (err) {
       setError(err.message)
     } finally {
